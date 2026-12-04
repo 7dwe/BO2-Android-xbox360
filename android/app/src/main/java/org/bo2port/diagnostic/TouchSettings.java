@@ -11,6 +11,8 @@ import org.json.JSONObject;
 final class TouchSettings {
     static final String AUTO_AIM = "touch_auto_aim_on_fire";
     static final String LAYOUT = "touch_layout_v1";
+    static final String GYRO_ENABLED = "touch_gyro_enabled";
+    static final String GYRO_SENSITIVITY = "touch_gyro_sensitivity";
     static final int MAX_BYTES = 1048576, MAX_CONTROLS = 64, MAX_PROFILES = 16;
     private TouchSettings() {}
     static Intent addTo(Intent intent, SharedPreferences prefs) {
