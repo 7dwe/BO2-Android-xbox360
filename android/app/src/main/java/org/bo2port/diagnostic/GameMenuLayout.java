@@ -18,6 +18,7 @@ import java.util.Collections;
 
 final class GameMenuLayout extends FrameLayout {
     private final TouchControlsView controls;
+    private final Runnable pauseGyroscope, resumeGyroscope;
     private final EdgeMenuGesture gesture;
     private final Rect edge = new Rect();
     private final View scrim;
@@ -28,9 +29,11 @@ final class GameMenuLayout extends FrameLayout {
     private boolean open, captured, pointerStream;
     private View editor;
 
-    GameMenuLayout(Context context, TouchControlsView controls, Runnable editControls, Runnable leaveGame) {
+    GameMenuLayout(Context context, TouchControlsView controls, Runnable editControls, Runnable leaveGame,
+                   Runnable pauseGyroscope, Runnable resumeGyroscope) {
         super(context);
         this.controls = controls;
+        this.pauseGyroscope = pauseGyroscope; this.resumeGyroscope = resumeGyroscope;
         gesture = new EdgeMenuGesture(dp(48), ViewConfiguration.get(context).getScaledTouchSlop());
         addView(controls, new LayoutParams(-1, -1));
 
@@ -83,19 +86,19 @@ final class GameMenuLayout extends FrameLayout {
     void showEditor(View view) {
         if (editor!=null) return;
         closeMenu(); gesture.cancel(); captured=false; pointerStream=false; controls.releaseAll();
-        editor=view; controls.setVisibility(INVISIBLE); handle.setVisibility(GONE);
+        editor=view; pauseGyroscope.run(); controls.setVisibility(INVISIBLE); handle.setVisibility(GONE);
         addView(editor,new LayoutParams(-1,-1)); editor.requestApplyInsets(); editor.requestFocus();
     }
 
     void hideEditor() {
         if (editor==null) return;
         removeView(editor); editor=null; controls.releaseAll();
-        controls.setVisibility(VISIBLE); handle.setVisibility(VISIBLE);
+        controls.setVisibility(VISIBLE); handle.setVisibility(VISIBLE); resumeGyroscope.run();
     }
 
     private void openMenu() {
         if (open || editor!=null) return;
-        open = true; controls.releaseAll();
+        open = true; pauseGyroscope.run(); controls.releaseAll();
 
 
         if (pointerStream) captured = true;
@@ -121,7 +124,7 @@ final class GameMenuLayout extends FrameLayout {
         if (!open) return false;
         open = false; drawer.animate().cancel(); drawer.setTranslationX(0);
         drawer.setVisibility(GONE); scrim.setVisibility(GONE); handle.setVisibility(VISIBLE);
-        controls.releaseAll(); return true;
+        controls.releaseAll(); resumeGyroscope.run(); return true;
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
