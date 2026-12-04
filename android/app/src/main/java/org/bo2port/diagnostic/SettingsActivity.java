@@ -15,6 +15,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.Switch;
@@ -122,6 +123,36 @@ public final class SettingsActivity extends LandscapeActivity {
         TextView firingHelp=new TextView(this); firingHelp.setTextColor(LauncherActivity.MUTED); firingHelp.setTextSize(13);
         firingHelp.setText("El botón principal levanta la mira y mantiene el disparo mientras lo pulsas. Puedes arrastrar para apuntar. El disparo izquierdo es de cadera.");
         controlsCard.addView(firingHelp); refreshFiringOption();
+        Switch gyroSwitch = new Switch(this);
+        gyroSwitch.setText("Giroscopio durante la partida");
+        gyroSwitch.setTextColor(Color.WHITE); gyroSwitch.setTextSize(16);
+        gyroSwitch.setPadding(0,dp(10),0,dp(4));
+        gyroSwitch.setChecked(prefs.getBoolean(TouchSettings.GYRO_ENABLED,false));
+        gyroSwitch.setOnCheckedChangeListener((button,on) ->
+            prefs.edit().putBoolean(TouchSettings.GYRO_ENABLED,on).apply());
+        controlsCard.addView(gyroSwitch,new LinearLayout.LayoutParams(-1,dp(56)));
+        TextView gyroHelp = new TextView(this);
+        gyroHelp.setText("Mueve la cámara inclinando el teléfono. Se desactiva fuera de la partida. Requiere sensor giroscópico.");
+        gyroHelp.setTextColor(LauncherActivity.MUTED); gyroHelp.setTextSize(13);
+        controlsCard.addView(gyroHelp);
+        TextView gyroLevel = new TextView(this);
+        gyroLevel.setTextColor(Color.WHITE); gyroLevel.setTextSize(14);
+        float savedGyroSensitivity = Math.max(.2f,Math.min(3f,prefs.getFloat(TouchSettings.GYRO_SENSITIVITY,1f)));
+        gyroLevel.setText(String.format(java.util.Locale.ROOT,"Sensibilidad del giroscopio: %.1f×",savedGyroSensitivity));
+        gyroLevel.setPadding(0,dp(10),0,0);
+        controlsCard.addView(gyroLevel);
+        SeekBar gyroBar = new SeekBar(this);
+        gyroBar.setMax(280); gyroBar.setProgress(Math.round((savedGyroSensitivity-.2f)*100));
+        gyroBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar,int progress,boolean fromUser) {
+                float value=.2f+progress/100f;
+                gyroLevel.setText(String.format(java.util.Locale.ROOT,"Sensibilidad del giroscopio: %.1f×",value));
+                if(fromUser) prefs.edit().putFloat(TouchSettings.GYRO_SENSITIVITY,value).apply();
+            }
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        controlsCard.addView(gyroBar,new LinearLayout.LayoutParams(-1,dp(44)));
         TextView editControls = new TextView(this);
         editControls.setText("EDITAR CONTROLES"); editControls.setTextColor(Color.WHITE);
         editControls.setTextSize(15); editControls.setGravity(Gravity.CENTER);
