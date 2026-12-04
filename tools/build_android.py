@@ -100,7 +100,7 @@ def validate_image(stem, directory):
     sha = digest(image)
     if stem == 'default_mp' and sha != MP_IMAGE_SHA256:
         raise ValueError('The patched Multiplayer/Zombies image does not match the supported TU18 image')
-    if stem == 'default_mp' and summary.get('version') != '0.0.18.14':
+    if stem == 'default_mp' and summary.get('version') != '0.0.18.2':
         raise ValueError(f'{stem}: Title Update 18 is required')
     (directory / (stem + '.image.sha256')).write_text(sha + '\n')
     return sha
