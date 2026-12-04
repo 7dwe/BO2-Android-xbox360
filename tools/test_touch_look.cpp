@@ -22,5 +22,10 @@ int main(){
   look.Cancel();a=look.Consume();check(a.x==0&&a.y==0);
   look.Touch(0,0,0,0,1280,720);look.Touch(1,0,std::numeric_limits<float>::infinity(),0,1280,720);a=look.Consume();check(a.x==0&&a.y==0);
   look.Touch(1,0,1,0,1280,720);look.Cancel();a=look.Consume();check(a.x==0&&a.y==0);
+  look.Gyro(10,4);a=look.Consume();check(a.x==15&&a.y==6);
+  look.Touch(0,0,0,0,1280,720);look.Gyro(2,3);look.Touch(1,0,.1f,.2f,1280,720);
+  a=look.Consume();check(a.x==195&&a.y==220);
+  look.Gyro(1,1);look.Cancel();a=look.Consume();check(a.x==0&&a.y==0);
+  look.Gyro(std::numeric_limits<float>::quiet_NaN(),0);a=look.Consume();check(a.x==0&&a.y==0);
   std::cout<<"Relative touch: "<<checks<<" checks passed\n";
 }
