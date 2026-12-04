@@ -29,7 +29,8 @@ public final class GameActivity extends LandscapeSDLActivity {
     private Sensor gyroSensor;
     private boolean gyroListening, windowFocused = true;
     private long gyroLastTimestamp;
-    private float gyroFilteredX, gyroFilteredY;
+    private float gyroFilteredX, gyroFilteredY, gyroSensitivity=1f;
+    private int gyroDisplayRotation=Surface.ROTATION_90;
     private native String nativePerformanceSnapshot();
     private native void nativeGpuProfileForeground(boolean foreground);
     private void profileForeground(boolean foreground){try{nativeGpuProfileForeground(foreground);}catch(LinkageError ignored){}}
@@ -67,7 +68,7 @@ public final class GameActivity extends LandscapeSDLActivity {
             float gx=event.values[0], gy=event.values[1];
             if (!Float.isFinite(gx) || !Float.isFinite(gy)) return;
             float yaw, pitch;
-            switch (getWindowManager().getDefaultDisplay().getRotation()) {
+            switch (gyroDisplayRotation) {
                 case Surface.ROTATION_90: yaw=-gx; pitch=gy; break;
                 case Surface.ROTATION_180: yaw=-gy; pitch=gx; break;
                 case Surface.ROTATION_270: yaw=gx; pitch=-gy; break;
@@ -77,11 +78,8 @@ public final class GameActivity extends LandscapeSDLActivity {
             gyroFilteredY += .25f*(pitch-gyroFilteredY);
             if (Math.abs(gyroFilteredX)<.025f) gyroFilteredX=0;
             if (Math.abs(gyroFilteredY)<.025f) gyroFilteredY=0;
-            float sensitivity=GameLaunch.prefs(GameActivity.this)
-                .getFloat(TouchSettings.GYRO_SENSITIVITY,1f);
-            sensitivity=Math.max(.2f,Math.min(3f,sensitivity));
-            float dx=gyroFilteredX*dt*120f*sensitivity;
-            float dy=gyroFilteredY*dt*120f*sensitivity;
+            float dx=gyroFilteredX*dt*120f*gyroSensitivity;
+            float dy=gyroFilteredY*dt*120f*gyroSensitivity;
             if (dx!=0 || dy!=0) try { nativeTouchGyro(dx,dy); } catch (LinkageError ignored) {}
         }
         @Override public void onAccuracyChanged(Sensor sensor,int accuracy) {}
@@ -89,8 +87,11 @@ public final class GameActivity extends LandscapeSDLActivity {
 
     private void startGyroscope() {
         if (gyroListening || !resourceForeground || !windowFocused ||
-            (gameMenu!=null && (gameMenu.isOpen() || gameMenu.isEditing())) ||
-            !GameLaunch.prefs(this).getBoolean(TouchSettings.GYRO_ENABLED,false)) return;
+            (gameMenu!=null && (gameMenu.isOpen() || gameMenu.isEditing()))) return;
+        android.content.SharedPreferences preferences=GameLaunch.prefs(this);
+        if (!preferences.getBoolean(TouchSettings.GYRO_ENABLED,false)) return;
+        gyroSensitivity=Math.max(.2f,Math.min(3f,preferences.getFloat(TouchSettings.GYRO_SENSITIVITY,1f)));
+        gyroDisplayRotation=getWindowManager().getDefaultDisplay().getRotation();
         if (gyroManager==null) gyroManager=getSystemService(SensorManager.class);
         if (gyroManager==null) return;
         if (gyroSensor==null) gyroSensor=gyroManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
