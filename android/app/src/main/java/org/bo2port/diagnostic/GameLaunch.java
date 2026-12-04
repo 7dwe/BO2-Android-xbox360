@@ -97,7 +97,7 @@ final class GameLaunch {
             .putExtra("game_mode", mode).putExtra("relaunch", relaunch)
             .putExtra("gpu_category_marks", false)
             .putExtra("draw_batch", true)
-            .putExtra("gpu_pass_profile", true)
+            .putExtra("gpu_pass_profile", false)
             .putExtra("transfer_dst_trial", false)
             .putExtra("disable_scene_pass_dependencies", false)
             .putExtra("scene_pass_sync_mode", 0)
