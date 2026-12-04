@@ -18,6 +18,12 @@ class TouchLook {
   }
  public:
   void Cancel() { std::lock_guard lock(mutex_); Reset(); }
+  void Gyro(float dx, float dy) {
+    if (!std::isfinite(dx) || !std::isfinite(dy) || std::abs(dx) > 10000 || std::abs(dy) > 10000) return;
+    std::lock_guard lock(mutex_);
+    dx_ += dx; dy_ += dy;
+    if (!std::isfinite(dx_) || !std::isfinite(dy_) || std::abs(dx_) > 100000000 || std::abs(dy_) > 100000000) Reset();
+  }
   void Touch(int action, int pointer, float x, float y, float width, float height) {
     std::lock_guard lock(mutex_);
     if (action == 3) { Reset(); return; }
