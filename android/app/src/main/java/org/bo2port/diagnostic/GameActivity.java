@@ -89,6 +89,7 @@ public final class GameActivity extends LandscapeSDLActivity {
 
     private void startGyroscope() {
         if (gyroListening || !resourceForeground || !windowFocused ||
+            (gameMenu!=null && (gameMenu.isOpen() || gameMenu.isEditing())) ||
             !GameLaunch.prefs(this).getBoolean(TouchSettings.GYRO_ENABLED,false)) return;
         if (gyroManager==null) gyroManager=getSystemService(SensorManager.class);
         if (gyroManager==null) return;
@@ -289,7 +290,7 @@ public final class GameActivity extends LandscapeSDLActivity {
             if(nativeTouchRelativeAvailable()) touchModel.camera=this::nativeTouchLook;
         } catch(LinkageError error) { android.util.Log.w("BO2","Older native library: relative touch camera unavailable",error); }
         controls=new TouchControlsView(this,touchModel,this::sendTouch);
-        gameMenu=new GameMenuLayout(this,controls,this::editControls,this::leaveGame);
+        gameMenu=new GameMenuLayout(this,controls,this::editControls,this::leaveGame,this::stopGyroscope,this::startGyroscope);
         mLayout.addView(gameMenu,new RelativeLayout.LayoutParams(-1,-1));gameMenu.requestApplyInsets();
 
 
