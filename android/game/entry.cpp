@@ -556,7 +556,9 @@ Java_org_bo2port_diagnostic_GameActivity_nativeTouchLook(JNIEnv*,jobject,jint ac
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_bo2port_diagnostic_GameActivity_nativeTouchGyro(JNIEnv*,jobject,jfloat dx,jfloat dy) {
-  if (!bo2zm::preset::ClientInGame() || bo2zm::preset::FrontEnd()) return;
+  if (!bo2zm::preset::ClientInGame() || bo2zm::preset::FrontEnd()) {
+    bo2zm::android::RelativeTouch().Cancel(); return;
+  }
   bo2zm::android::RelativeTouch().Gyro(dx,dy);
 }
 
