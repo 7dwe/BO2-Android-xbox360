@@ -4,6 +4,11 @@ package org.bo2port.diagnostic;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.view.Surface;
 import android.view.WindowManager;
 import android.widget.RelativeLayout;
 import org.json.JSONObject;
@@ -20,6 +25,11 @@ public final class GameActivity extends LandscapeSDLActivity {
     private ControlLayoutEditor controlEditor;
     static volatile boolean resourceForeground;
     private GameResourceMonitor resourceMonitor;
+    private SensorManager gyroManager;
+    private Sensor gyroSensor;
+    private boolean gyroListening, windowFocused = true;
+    private long gyroLastTimestamp;
+    private float gyroFilteredX, gyroFilteredY;
     private native String nativePerformanceSnapshot();
     private native void nativeGpuProfileForeground(boolean foreground);
     private void profileForeground(boolean foreground){try{nativeGpuProfileForeground(foreground);}catch(LinkageError ignored){}}
@@ -41,8 +51,55 @@ public final class GameActivity extends LandscapeSDLActivity {
     private native void nativeTouchState(int buttons,int lt,int rt,int lx,int ly,int rx,int ry);
     private native boolean nativeTouchRelativeAvailable();
     private native void nativeTouchLook(int action,int pointer,float x,float y,float width,float height);
+    private native void nativeTouchGyro(float dx,float dy);
     private void sendTouch(TouchController.State s) {
         try{nativeTouchState(s.buttons,s.lt,s.rt,s.lx,s.ly,s.rx,s.ry);}catch(LinkageError ignored){}
+    }
+
+    private final SensorEventListener gyroListener = new SensorEventListener() {
+        @Override public void onSensorChanged(SensorEvent event) {
+            if (!resourceForeground || !windowFocused || event.sensor.getType()!=Sensor.TYPE_GYROSCOPE) return;
+            long timestamp=event.timestamp;
+            if (gyroLastTimestamp==0 || timestamp<=gyroLastTimestamp) { gyroLastTimestamp=timestamp; return; }
+            float dt=(timestamp-gyroLastTimestamp)/1_000_000_000f;
+            gyroLastTimestamp=timestamp;
+            if (!Float.isFinite(dt) || dt<=0 || dt>.08f) { gyroFilteredX=gyroFilteredY=0; return; }
+            float gx=event.values[0], gy=event.values[1];
+            if (!Float.isFinite(gx) || !Float.isFinite(gy)) return;
+            float yaw, pitch;
+            switch (getWindowManager().getDefaultDisplay().getRotation()) {
+                case Surface.ROTATION_90: yaw=-gx; pitch=gy; break;
+                case Surface.ROTATION_180: yaw=-gy; pitch=gx; break;
+                case Surface.ROTATION_270: yaw=gx; pitch=-gy; break;
+                default: yaw=gy; pitch=-gx; break;
+            }
+            gyroFilteredX += .25f*(yaw-gyroFilteredX);
+            gyroFilteredY += .25f*(pitch-gyroFilteredY);
+            if (Math.abs(gyroFilteredX)<.025f) gyroFilteredX=0;
+            if (Math.abs(gyroFilteredY)<.025f) gyroFilteredY=0;
+            float sensitivity=GameLaunch.prefs(GameActivity.this)
+                .getFloat(TouchSettings.GYRO_SENSITIVITY,1f);
+            sensitivity=Math.max(.2f,Math.min(3f,sensitivity));
+            float dx=gyroFilteredX*dt*120f*sensitivity;
+            float dy=gyroFilteredY*dt*120f*sensitivity;
+            if (dx!=0 || dy!=0) try { nativeTouchGyro(dx,dy); } catch (LinkageError ignored) {}
+        }
+        @Override public void onAccuracyChanged(Sensor sensor,int accuracy) {}
+    };
+
+    private void startGyroscope() {
+        if (gyroListening || !resourceForeground || !windowFocused ||
+            !GameLaunch.prefs(this).getBoolean(TouchSettings.GYRO_ENABLED,false)) return;
+        if (gyroManager==null) gyroManager=getSystemService(SensorManager.class);
+        if (gyroManager==null) return;
+        if (gyroSensor==null) gyroSensor=gyroManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        if (gyroSensor==null) return;
+        gyroLastTimestamp=0; gyroFilteredX=gyroFilteredY=0;
+        gyroListening=gyroManager.registerListener(gyroListener,gyroSensor,SensorManager.SENSOR_DELAY_GAME);
+    }
+    private void stopGyroscope() {
+        if (gyroManager!=null && gyroListening) gyroManager.unregisterListener(gyroListener);
+        gyroListening=false; gyroLastTimestamp=0; gyroFilteredX=gyroFilteredY=0;
     }
     static void writeCheckpoint(File directory,JSONObject value)throws Exception {
         android.util.AtomicFile file=new android.util.AtomicFile(new File(directory,"game-start-checkpoint.json"));
@@ -275,11 +332,11 @@ public final class GameActivity extends LandscapeSDLActivity {
         if(controlEditor!=null){controlEditor.cancel();return;}
         if(gameMenu==null||!gameMenu.closeMenu())leaveGame();
     }
-    @Override protected void onResume(){super.onResume();resourceForeground=true;profileForeground(true);}
-    @Override protected void onPause(){resourceForeground=false;profileForeground(false);if(gameMenu!=null)gameMenu.closeMenu();if(controls!=null)controls.releaseAll();else sendTouch(new TouchController.State());super.onPause();}
-    @Override public void onWindowFocusChanged(boolean focused){profileForeground(focused&&resourceForeground);if(!focused){if(controls!=null)controls.releaseAll();}super.onWindowFocusChanged(focused);}
+    @Override protected void onResume(){super.onResume();resourceForeground=true;profileForeground(true);startGyroscope();}
+    @Override protected void onPause(){resourceForeground=false;profileForeground(false);stopGyroscope();if(gameMenu!=null)gameMenu.closeMenu();if(controls!=null)controls.releaseAll();else sendTouch(new TouchController.State());super.onPause();}
+    @Override public void onWindowFocusChanged(boolean focused){windowFocused=focused;profileForeground(focused&&resourceForeground);if(focused)startGyroscope();else{stopGyroscope();if(controls!=null)controls.releaseAll();}super.onWindowFocusChanged(focused);}
     @Override protected void onDestroy(){
-        profileForeground(false);
+        profileForeground(false);stopGyroscope();
         if(resourceMonitor!=null)resourceMonitor.close();
 
 
