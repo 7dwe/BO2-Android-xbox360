@@ -24,6 +24,8 @@ jobs:
           done
       - run: g++ -std=c++20 -O2 -Iapp/src/native/render tools/test_android_v055.cpp -o /tmp/test-render
       - run: /tmp/test-render
+      - run: g++ -std=c++20 -O2 tools/test_touch_look.cpp -o /tmp/test-touch-look
+      - run: /tmp/test-touch-look
   extractor:
     runs-on: ubuntu-24.04
     steps:
