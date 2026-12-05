@@ -33,7 +33,7 @@ public final class RelaunchActivity extends LandscapeActivity {
         TouchControlsView hud=new TouchControlsView(this,TouchSettings.fromIntent(getIntent()),null);
         hud.setOnTouchListener((view,event)->true);
         hud.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        GameMenuLayout overlay=new GameMenuLayout(this,hud,()->{},()->{});
+        GameMenuLayout overlay=new GameMenuLayout(this,hud,()->{},()->{},()->{},()->{});
         black.addView(overlay,new android.widget.FrameLayout.LayoutParams(-1,-1));
         setContentView(black);
         if (state != null && state.getBoolean("started")) { finish(); return; }
