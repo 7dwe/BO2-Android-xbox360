@@ -39,11 +39,40 @@ public final class SvodReader {
     private static final long BLOCKS_PER_FILE = 0x14388, FILE_BYTES = 0xA290000;
     private static final byte[] MAGIC = "MICROSOFT*XBOX*MEDIA".getBytes(StandardCharsets.US_ASCII);
     private final Fragments fragments;
-    private final boolean enhanced;
+    private final boolean enhanced, disc;
     private final long blockOffset, deadline;
-    private long ioBytes, rootBlock, rootBytes;
+    private long gameOffset, ioBytes, rootBlock, rootBytes;
+
+    public static SvodReader disc(Fragments input, long imageBytes) throws IOException {
+        return new SvodReader(input, imageBytes);
+    }
+
+    private SvodReader(Fragments input, long imageBytes) throws IOException {
+        if (input.count() != 1) throw new IOException("A disc image is a single file");
+        fragments = input;
+        enhanced = false;
+        disc = true;
+        blockOffset = 0;
+        deadline = System.nanoTime() + 120_000_000_000L;
+        long found = -1;
+        long[] offsets = {0, 64288, 132608, 34078720, 265879552};
+        for (long offset : offsets) {
+            if (offset + 65572 <= imageBytes && Arrays.equals(read(0, offset + 65536, 20), MAGIC)) {
+                found = offset;
+                break;
+            }
+        }
+        if (found < 0) throw new IOException("NOT_A_DISC_IMAGE: no Xbox 360 game partition in the image");
+        gameOffset = found;
+        byte[] root = read(0, gameOffset + 65556, 8);
+        rootBlock = u32(root, 0);
+        rootBytes = u32(root, 4);
+        if (rootBytes < 14 || rootBytes > 1024 * 1024 || gameOffset + (rootBlock + 1) * SECTOR > imageBytes)
+            throw new IOException("Disc image root directory outside supported limits");
+    }
 
     public SvodReader(byte[] packageHeader, Fragments input) throws IOException {
+        disc = false;
         XboxContentHeader.Info info = XboxContentHeader.parse(packageHeader);
         if (!info.isBo2Candidate() || info.contentType != 0x7000 || info.volumeType != 1
                 || info.dataFiles <= 1 || info.dataFiles != input.count())
@@ -140,6 +169,11 @@ public final class SvodReader {
     }
 
     public Address address(long block) throws IOException {
+        if (disc) {
+            if (block < 0 || block > (Long.MAX_VALUE - gameOffset) / SECTOR)
+                throw new IOException("Disc block is outside the image address range");
+            return new Address(0, gameOffset + block * SECTOR);
+        }
         long actual = block - blockOffset + (enhanced ? 2 : 0);
         if (actual < 0) throw new IOException("SVOD block precedes the declared data start");
         long inFile = actual % BLOCKS_PER_FILE, file = actual / BLOCKS_PER_FILE;
