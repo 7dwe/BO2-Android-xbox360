@@ -258,9 +258,14 @@ public final class LauncherActivity extends LandscapeActivity {
         super.onActivityResult(request, result, data);
         if (request != PICK_GAME || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri tree = data.getData();
-        if (!GameLaunch.looksLikeGameFolder(this, tree)) {
-            Toast.makeText(this, "Esa carpeta no tiene 00007000 y 000B0000. Elige la carpeta que contiene las dos.",
-                Toast.LENGTH_LONG).show();
+        String problem = GameLaunch.gameFolderProblem(this, tree);
+        if (problem != null) {
+            String message = InputPreparer.NO_UPDATE.equals(problem)
+                ? "No se encontró una actualización TU18 válida."
+                : InputPreparer.BAD_DISC.equals(problem)
+                    ? "El archivo ISO seleccionado no parece ser un disco de Black Ops II válido."
+                    : "La carpeta debe contener un juego BO2 en formato GOD o ISO y su actualización.";
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             return;
         }
         if (!GameLaunch.rememberGameTree(this, tree)) {
