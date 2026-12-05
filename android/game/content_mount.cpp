@@ -2,9 +2,11 @@
 #include "content_mount.h"
 #include <rex/filesystem/devices/disc_image_device.h>
 #include <rex/filesystem/devices/stfs_container_device.h>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace bo2zm::android {
 void MountContent(rex::filesystem::VirtualFileSystem& vfs,int header,
