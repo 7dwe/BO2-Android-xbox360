@@ -463,7 +463,7 @@ class AndroidBo2zmApp final:public GameApp {
     auto value=static_cast<jstring>(env->CallStaticObjectMethod(cls,method,buffer));require(!env->ExceptionCheck()&&value,"Loaded image hash failed");const auto hash=utf(env,value);
     env->DeleteLocalRef(value);env->DeleteLocalRef(buffer);env->DeleteLocalRef(cls);
     text("loaded_image_sha256",hash);require(hash==kImageSha256,"Loaded image differs from verified TU18");
-    flag("tu18_image_matches",true);phase("game_mount_resources");require(fds.size()>3,"Game descriptors not configured");
+    flag("tu18_image_matches",true);phase("game_mount_resources");require(fds.size()>=2,"Game descriptors not configured");
     bo2zm::android::MountContent(*runtime()->file_system(),fds.front(),{fds.data()+2,fds.size()-2},fds[1]);
     std::string dlc_report="[";uint32_t mounted=0;
     for(size_t i=0;i<dlc_fds.size();++i) {
@@ -677,7 +677,7 @@ Java_org_bo2port_diagnostic_GameActivity_nativeConfigureGame(JNIEnv* env,jobject
     disable_async_pipelines_requested=disable_async_pipelines==JNI_TRUE;
     {std::lock_guard guard(state_mutex);state.clear();state["app_version"]=json_quote(BO2_ANDROID_APP_VERSION);state["run_id"]=json_quote(run_id);state["status"]=json_quote("starting");state["full_game_application_linked"]="true";state["native_renderer_linked"]="true";state["game_entry_executed"]="false";state["resources_read_only"]="true";}
     bo2zm::android::capture::Start(files/"shader-capture"/run_id);
-    const auto count=env->GetArrayLength(parts);require(count>1&&count<=128,"Invalid fragment count");std::vector<jint> values(count);env->GetIntArrayRegion(parts,0,count,values.data());
+    const auto count=env->GetArrayLength(parts);require(count==0||(count>1&&count<=128),"Invalid fragment count");std::vector<jint> values(count);env->GetIntArrayRegion(parts,0,count,values.data());
     auto duplicate=[&](int fd){int own=fcntl(fd,F_DUPFD_CLOEXEC,0);require(own>=0,"Cannot retain game descriptor");fds.push_back(own);};
     duplicate(header);duplicate(update);for(int fd:values)duplicate(fd);
     require(dlc&&names,"Missing DLC descriptor arrays");const auto dlc_count=env->GetArrayLength(dlc);
