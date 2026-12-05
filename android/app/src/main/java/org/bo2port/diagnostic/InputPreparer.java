@@ -29,6 +29,10 @@ import java.util.zip.ZipOutputStream;
 
 
 public final class InputPreparer {
+    static final String BAD_DISC = "BAD_ISO";
+    static final String NO_GAME = "NO_GAME";
+    static final String NO_UPDATE = "NO_TU18";
+    private interface Source extends SvodReader.Fragments, AutoCloseable { void close() throws IOException; }
     private static final long MAX_ZIP_BYTES = 32L * 1024 * 1024;
     private static final String IMAGE_SHA256 = "ecb2d7ce653be4c4fc8945e0083e222570266b5a770896819427be69d463f72e";
     private static final class Doc {
@@ -78,16 +82,25 @@ public final class InputPreparer {
         manifest.put("expected_patched_image_sha256", program.imageSha256 == null ? JSONObject.NULL : program.imageSha256);
         manifest.put("expected_patched_image_bytes", program.imageBytes);
         manifest.put("patched_image_verified", false);
-        manifest.put("god_header_file", game.file.name);
+        manifest.put("game_format", selected.disc() ? "iso" : "god");
+        if (selected.disc()) manifest.put("disc_image_file", selected.disc.name);
+        else {
+            manifest.put("god_header_file", game.file.name);
+            manifest.put("game_package", metadata(game.info));
+        }
         manifest.put("update_package_file", update.file.name);
-        manifest.put("game_package", metadata(game.info));
         manifest.put("update_package", metadata(update.info));
         JSONArray fragmentList = new JSONArray();
         for (Doc doc : fragments) fragmentList.put(new JSONObject().put("name", doc.name).put("bytes", doc.size));
         manifest.put("fragments", fragmentList);
-        try (FragmentSource source = new FragmentSource(resolver, tree, fragments);
+        Source source = selected.disc()
+            ? new DiscSource(resolver, uri(tree, selected.disc.id))
+            : new FragmentSource(resolver, tree, fragments);
+        try (Source input = source;
              ParcelFileDescriptor.AutoCloseInputStream patch = open(resolver, uri(tree, update.file.id))) {
-            SvodReader svod = new SvodReader(game.header, source);
+            SvodReader svod = selected.disc()
+                ? SvodReader.disc(input, ((DiscSource) input).bytes())
+                : new SvodReader(game.header, input);
             SvodReader.Executable exe = svod.findExecutable(program.xex());
             long patchBytes = StfsPatchVerifier.patchSize(patch.getChannel(), program.xexp());
             if (exe.bytes + patchBytes > program.maxZipBytes - 65536)
@@ -124,16 +137,24 @@ public final class InputPreparer {
 
     private static final class Selection {
         Package game, update;
+        Doc disc;
         ArrayList<Doc> fragments;
+        boolean disc() { return disc != null; }
     }
+
     private static Selection select(ContentResolver resolver, Uri tree) throws Exception {
         ArrayList<Doc> root = list(resolver, tree, DocumentsContract.getTreeDocumentId(tree));
-        Doc gameDir = namedDirectory(root, "00007000"), updateDir = namedDirectory(root, "000B0000");
-        if (gameDir == null || updateDir == null)
-            throw new IOException("Select the parent folder containing 00007000 and 000B0000");
+        Doc gameDir = namedDirectory(root, "00007000");
+        Doc updateDir = namedDirectory(root, "000B0000");
+        if (gameDir == null) return selectDisc(resolver, tree, root, updateDir);
+
         ArrayList<Doc> gameFiles = list(resolver, tree, gameDir.id);
         Package game = choosePackage(resolver, tree, gameFiles, 0x7000, -1);
-        Package update = choosePackage(resolver, tree, list(resolver, tree, updateDir.id), 0xB0000, game.info.mediaId);
+        ArrayList<Doc> updateFiles = new ArrayList<>();
+        if (updateDir != null) updateFiles.addAll(list(resolver, tree, updateDir.id));
+        for (Doc doc : root) if (!doc.directory()) updateFiles.add(doc);
+        Package update = chooseUpdate(resolver, tree, updateFiles, game.info.mediaId);
+
         Doc data = namedDirectory(gameFiles, game.file.name + ".data");
         if (data == null) throw new IOException("The GOD header's matching .data directory is missing");
         ArrayList<Doc> fragments = new ArrayList<>();
@@ -150,10 +171,69 @@ public final class InputPreparer {
             hexadecimal &= name.equalsIgnoreCase(String.format(Locale.ROOT, "Data%04X", i));
         }
         if (!decimal && !hexadecimal) throw new IOException("Fragment names are not a contiguous standard sequence");
-        Selection result = new Selection(); result.game=game; result.update=update; result.fragments=fragments;
+        Selection result = new Selection();
+        result.game = game; result.update = update; result.fragments = fragments;
         return result;
     }
 
+    private static Selection selectDisc(ContentResolver resolver, Uri tree, ArrayList<Doc> root, Doc updateDir) throws Exception {
+        Doc disc = null;
+        for (Doc doc : root) {
+            if (!doc.directory() && doc.name.toLowerCase(Locale.ROOT).endsWith(".iso")) {
+                if (disc != null) throw new IOException("NO_GAME: several .iso files; leave only Black Ops II's");
+                disc = doc;
+            }
+        }
+        if (disc == null) throw new IOException("NO_GAME: select the folder that contains 00007000 or the game's .iso");
+        try (DiscSource source = new DiscSource(resolver, uri(tree, disc.id))) {
+            SvodReader.disc(source, source.bytes()).findExecutable("default_mp.xex");
+        } catch (IOException error) {
+            throw new IOException("BAD_ISO: " + disc.name + " is not a Black Ops II disc image (" + error.getMessage() + ")", error);
+        }
+        ArrayList<Doc> updateFiles = new ArrayList<>();
+        if (updateDir != null) updateFiles.addAll(list(resolver, tree, updateDir.id));
+        for (Doc doc : root) if (!doc.directory() && doc != disc) updateFiles.add(doc);
+        Package update = chooseUpdate(resolver, tree, updateFiles, -1);
+        Selection result = new Selection();
+        result.disc = disc; result.update = update; result.fragments = new ArrayList<>();
+        return result;
+    }
+
+    private static Package chooseUpdate(ContentResolver resolver, Uri tree, ArrayList<Doc> docs, long media) throws Exception {
+        ArrayList<Package> preferred = new ArrayList<>(), fallback = new ArrayList<>();
+        for (Doc doc : docs) {
+            if (doc.directory() || (doc.size >= 0 && doc.size < 0x3AD)) continue;
+            try (ParcelFileDescriptor.AutoCloseInputStream input = open(resolver, uri(tree, doc.id))) {
+                int length = (int) Math.min(XboxContentHeader.MAX_HEADER_BYTES, input.getChannel().size());
+                XboxContentHeader.Info info = XboxContentHeader.parse(read(input.getChannel(), 0, length));
+                if (!info.isBo2Candidate() || info.contentType != 0xB0000) continue;
+                Package candidate = new Package(); candidate.file = doc; candidate.info = info;
+                if (media < 0 || info.mediaId == media) preferred.add(candidate);
+                else fallback.add(candidate);
+            } catch (IOException ignored) {}
+        }
+        if (preferred.isEmpty()) preferred = fallback;
+        if (preferred.isEmpty()) throw new IOException("NO_TU18: no Black Ops II title update (TU18) found");
+        if (preferred.size() == 1) return preferred.get(0);
+        for (Package candidate : preferred) {
+            try (ParcelFileDescriptor.AutoCloseInputStream input = open(resolver, uri(tree, candidate.file.id))) {
+                if (StfsPatchVerifier.verify(input.getChannel()).matchesKnownTu18) return candidate;
+            } catch (IOException ignored) {}
+        }
+        throw new IOException("NO_TU18: several title updates and none is TU18");
+    }
+
+    static String folderProblem(ContentResolver resolver, Uri tree) {
+        try {
+            select(resolver, tree);
+            return null;
+        } catch (Exception error) {
+            String message = error.getMessage() == null ? "" : error.getMessage();
+            if (message.startsWith(NO_UPDATE)) return NO_UPDATE;
+            if (message.startsWith(BAD_DISC)) return BAD_DISC;
+            return NO_GAME;
+        }
+    }
 
     public static final class ResourceSet implements AutoCloseable {
         public int gameHeaderFd, updateFd;
@@ -176,7 +256,8 @@ public final class InputPreparer {
     public static ResourceSet openResources(ContentResolver resolver, Uri tree) throws Exception {
         Selection selected=select(resolver,tree); ResourceSet result=new ResourceSet();
         try {
-            result.gameHeaderFd=result.add(resolver,uri(tree,selected.game.file.id));
+            Doc base = selected.disc() ? selected.disc : selected.game.file;
+            result.gameHeaderFd=result.add(resolver,uri(tree,base.id));
             result.updateFd=result.add(resolver,uri(tree,selected.update.file.id));
             result.fragments=new int[selected.fragments.size()];
             for(int i=0;i<result.fragments.length;++i)
@@ -195,7 +276,8 @@ public final class InputPreparer {
             }
             result.dlcDescriptors=new int[dlcFds.size()];for(int i=0;i<dlcFds.size();++i)result.dlcDescriptors[i]=dlcFds.get(i);
             result.dlcNames=dlcNames.toArray(new String[0]);
-            result.metadata=new JSONObject().put("game",metadata(selected.game.info))
+            JSONObject gameMetadata = selected.disc() ? new JSONObject().put("disc_image_file", selected.disc.name) : metadata(selected.game.info);
+            result.metadata=new JSONObject().put("game_format",selected.disc()?"iso":"god").put("game",gameMetadata)
                 .put("update",metadata(selected.update.info)).put("fragments",result.fragments.length).put("dlc_packages",result.dlcDescriptors.length);
             return result;
         } catch(Exception error) {try {result.close();} catch(IOException ignored) {} throw error;}
@@ -263,7 +345,19 @@ public final class InputPreparer {
         return buffer.array();
     }
 
-    private static final class FragmentSource implements SvodReader.Fragments, AutoCloseable {
+    private static final class DiscSource implements Source {
+        final ParcelFileDescriptor.AutoCloseInputStream stream;
+        DiscSource(ContentResolver resolver, Uri uri) throws IOException { stream = InputPreparer.open(resolver, uri); }
+        long bytes() throws IOException { return stream.getChannel().size(); }
+        public int count() { return 1; }
+        public byte[] read(int index, long offset, int count) throws IOException {
+            if (index != 0) throw new IOException("A disc image has a single part");
+            return InputPreparer.read(stream.getChannel(), offset, count);
+        }
+        public void close() throws IOException { stream.close(); }
+    }
+
+    private static final class FragmentSource implements Source {
         final ContentResolver resolver;
         final Uri tree;
         final ArrayList<Doc> docs;
