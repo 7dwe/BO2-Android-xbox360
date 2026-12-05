@@ -20,10 +20,19 @@ import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.Switch;
 import org.json.JSONObject;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 
 public final class SettingsActivity extends LandscapeActivity {
     private static final int PICK_LIBRARY = 1;
+    private static final int EXPORT_DIAGNOSTICS = 2;
+    private File diagnosticZip;
     private SharedPreferences prefs;
     private LinearLayout panel;
     private TacticalBackgroundView backdrop;
@@ -204,6 +213,21 @@ public final class SettingsActivity extends LandscapeActivity {
         libraryStatus.setTextSize(13);
         libraryStatus.setPadding(0, dp(10), 0, 0);
         library.addView(libraryStatus);
+
+        LinearLayout diagnostics = card("Diagnóstico del juego",
+            "Guarda el registro de la última ejecución para identificar por qué se cierra el juego. Incluye el registro del motor y las fases de inicio; no incluye tus archivos ISO ni la carpeta del juego.");
+        TextView exportDiagnostics = new TextView(this);
+        exportDiagnostics.setText("GUARDAR REGISTRO DE LA ÚLTIMA PARTIDA");
+        exportDiagnostics.setGravity(Gravity.CENTER);
+        exportDiagnostics.setTextColor(0xFF140A00);
+        exportDiagnostics.setTextSize(14);
+        exportDiagnostics.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        exportDiagnostics.setBackground(LauncherActivity.accentPill(dp(24)));
+        exportDiagnostics.setOnClickListener(v -> exportDiagnostics());
+        LinearLayout.LayoutParams diagnosticLayout = new LinearLayout.LayoutParams(-1, dp(48));
+        diagnosticLayout.topMargin = dp(12);
+        diagnostics.addView(exportDiagnostics, diagnosticLayout);
+
         showLibrary();
 
         setContentView(root);
@@ -324,8 +348,83 @@ public final class SettingsActivity extends LandscapeActivity {
         pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivityForResult(pick, PICK_LIBRARY);
     }
+    private void exportDiagnostics() {
+        if (GameLaunch.gameProcessRunning(this)) {
+            Toast.makeText(this, "أغلق اللعبة أولاً ثم احفظ سجل آخر تشغيل.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "جارٍ تجهيز سجل التشخيص…", Toast.LENGTH_SHORT).show();
+        Thread worker = new Thread(() -> {
+            File archive = new File(getCacheDir(), "bo2-diagnostics.zip");
+            String[] names = {"game-start-checkpoint.json", "game-sdk.log",
+                "game-native-fault.json", "game-native-modules.json", "game-active-shader-library.json"};
+            int added = 0;
+            try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(archive))) {
+                byte[] buffer = new byte[16 * 1024];
+                for (String name : names) {
+                    File source = new File(getFilesDir(), name);
+                    if (!source.isFile() || source.length() == 0) continue;
+                    zip.putNextEntry(new ZipEntry(name));
+                    try (InputStream input = new FileInputStream(source)) {
+                        int count;
+                        while ((count = input.read(buffer)) != -1) zip.write(buffer, 0, count);
+                    }
+                    zip.closeEntry();
+                    added++;
+                }
+            } catch (Exception error) {
+                archive.delete();
+                runOnUiThread(() -> Toast.makeText(this, "تعذر تجهيز السجل: " + error.getMessage(), Toast.LENGTH_LONG).show());
+                return;
+            }
+            if (added == 0) {
+                archive.delete();
+                runOnUiThread(() -> Toast.makeText(this, "لا توجد سجلات محفوظة. شغّل اللعبة حتى تظهر الأزرار ثم انتظر خروجها.", Toast.LENGTH_LONG).show());
+                return;
+            }
+            diagnosticZip = archive;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                create.addCategory(Intent.CATEGORY_OPENABLE);
+                create.setType("application/zip");
+                create.putExtra(Intent.EXTRA_TITLE, "BO2-diagnostics.zip");
+                startActivityForResult(create, EXPORT_DIAGNOSTICS);
+            });
+        }, "bo2-diagnostics-export");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == EXPORT_DIAGNOSTICS) {
+            File archive = diagnosticZip;
+            diagnosticZip = null;
+            if (result != RESULT_OK || data == null || data.getData() == null || archive == null || !archive.isFile()) return;
+            Uri destination = data.getData();
+            Thread worker = new Thread(() -> {
+                String message;
+                try (InputStream input = new FileInputStream(archive);
+                     OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+                    if (output == null) throw new java.io.IOException("تعذر فتح ملف الحفظ");
+                    byte[] buffer = new byte[16 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    output.flush();
+                    message = "تم حفظ سجل التشخيص. أرسل ملف BO2-diagnostics.zip هنا.";
+                } catch (Exception error) {
+                    message = "فشل حفظ السجل: " + error.getMessage();
+                } finally {
+                    archive.delete();
+                }
+                final String finished = message;
+                runOnUiThread(() -> Toast.makeText(this, finished, Toast.LENGTH_LONG).show());
+            }, "bo2-diagnostics-save");
+            worker.setDaemon(true);
+            worker.start();
+            return;
+        }
         if (request != PICK_LIBRARY || result != RESULT_OK || data == null || data.getData() == null) return;
         final Uri folder = data.getData();
         installing = true;
