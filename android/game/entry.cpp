@@ -677,7 +677,7 @@ Java_org_bo2port_diagnostic_GameActivity_nativeConfigureGame(JNIEnv* env,jobject
     disable_async_pipelines_requested=disable_async_pipelines==JNI_TRUE;
     {std::lock_guard guard(state_mutex);state.clear();state["app_version"]=json_quote(BO2_ANDROID_APP_VERSION);state["run_id"]=json_quote(run_id);state["status"]=json_quote("starting");state["full_game_application_linked"]="true";state["native_renderer_linked"]="true";state["game_entry_executed"]="false";state["resources_read_only"]="true";}
     bo2zm::android::capture::Start(files/"shader-capture"/run_id);
-    const auto count=env->GetArrayLength(parts);require(count==0||(count>1&&count<=128),"Invalid fragment count");std::vector<jint> values(count);env->GetIntArrayRegion(parts,0,count,values.data());
+    const auto count=env->GetArrayLength(parts);require(count==0||(count>1&&count<=128),"Invalid fragment count");std::vector<jint> values(count);if(count)env->GetIntArrayRegion(parts,0,count,values.data());
     auto duplicate=[&](int fd){int own=fcntl(fd,F_DUPFD_CLOEXEC,0);require(own>=0,"Cannot retain game descriptor");fds.push_back(own);};
     duplicate(header);duplicate(update);for(int fd:values)duplicate(fd);
     require(dlc&&names,"Missing DLC descriptor arrays");const auto dlc_count=env->GetArrayLength(dlc);
