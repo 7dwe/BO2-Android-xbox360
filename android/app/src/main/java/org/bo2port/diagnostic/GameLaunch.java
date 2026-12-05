@@ -42,22 +42,12 @@ final class GameLaunch {
     }
 
 
+    static String gameFolderProblem(Context context, Uri tree) {
+        return InputPreparer.folderProblem(context.getContentResolver(), tree);
+    }
+
     static boolean looksLikeGameFolder(Context context, Uri tree) {
-        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-        boolean game = false, update = false;
-        try (android.database.Cursor cursor = context.getContentResolver().query(children,
-                new String[] {DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE},
-                null, null, null)) {
-            while (cursor != null && cursor.moveToNext()) {
-                String name = cursor.getString(0);
-                boolean directory = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(1));
-                if (directory && "00007000".equals(name)) game = true;
-                if (directory && "000B0000".equals(name)) update = true;
-            }
-        } catch (RuntimeException error) {
-            return false;
-        }
-        return game && update;
+        return gameFolderProblem(context, tree) == null;
     }
 
     static boolean gameProcessRunning(Context context) {
