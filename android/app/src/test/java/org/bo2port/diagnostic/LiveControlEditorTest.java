@@ -63,7 +63,7 @@ public class LiveControlEditorTest {
         });
         root.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         play=new TouchController();play.selectProfile(TouchProfiles.XBOX);controls=new TouchControlsView(activity,play,null);
-        menu=new GameMenuLayout(activity,controls,() -> {},() -> fail("Must not leave the game"));
+        menu=new GameMenuLayout(activity,controls,() -> {},() -> fail("Must not leave the game"),() -> {},() -> {});
         root.addView(menu,new FrameLayout.LayoutParams(-1,-1));activity.setContentView(root);
         controller.start().resume().visible();layout();
     }
